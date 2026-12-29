@@ -1,0 +1,28 @@
+<!-- task: Inspect the dependency diamond, create a cycle and verify the repaired graph. -->
+<p class="lede">The reader and metric need a manifest’s output. They are in the same file: which one must wait, and what happens if the manifest itself needs their result?</p>
+<section class="chapter" aria-labelledby="tf05-dependencies"><h3 id="tf05-dependencies">The graph encodes prerequisites, not a script</h3>
+<p>A <strong>dependency graph</strong> relates operations and values. Terraform extracts references from expressions, and those references constrain which work can be evaluated or executed first. Two independent nodes may execute concurrently; file layout is irrelevant. Here <code>manifest.output</code> depends on the built-in resource’s result. Reader and metric can both wait for it without waiting for each other. Acceptance waits for both of their generated IDs.</p>
+<figure id="tf05-figure" data-object="topology" data-source="tf05-diamond">
+<svg class="obj-svg" viewBox="0 0 370 235" role="img" aria-labelledby="tf05-title tf05-desc">
+<title id="tf05-title">Which nodes can proceed together?</title><desc id="tf05-desc">Manifest feeds both reader and metric. Acceptance consumes an ID from each of them; it cannot run before both complete.</desc>
+<defs><marker id="tf05-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+<rect class="node" x="130" y="8" width="110" height="38" rx="5"/><text x="185" y="32">manifest</text>
+<path class="edge" d="M161 46 L79 97" marker-end="url(#tf05-arrow)"/><path class="edge" d="M209 46 L291 97" marker-end="url(#tf05-arrow)"/>
+<text x="96" y="69">output</text><text x="274" y="69">output</text>
+<rect class="node" x="16" y="98" width="125" height="38" rx="5"/><text x="79" y="122">reader</text>
+<rect class="node" x="229" y="98" width="125" height="38" rx="5"/><text x="291" y="122">metric</text>
+<path class="edge" d="M79 136 L161 188" marker-end="url(#tf05-arrow)"/><path class="edge" d="M291 136 L209 188" marker-end="url(#tf05-arrow)"/>
+<text x="95" y="177">reader.id</text><text x="274" y="177">metric.id</text>
+<rect class="node" x="130" y="189" width="110" height="38" rx="5"/><text x="185" y="213">acceptance</text>
+</svg><figcaption>Arrows show data flowing producer → consumer. The default Terraform DOT graph prints dependency edges in the opposite direction (consumer → prerequisite).</figcaption>
+</figure>
+<p>At plan time the initial configuration gives <code>manifest.input</code> a concrete interval. The manifest’s <code>output</code> is computed; a downstream input can therefore be unknown without being null or invalid. Terraform can still count four creates because none of their addresses depends on that unknown value. This changes if you try to derive <code>for_each</code> keys from generated IDs. At apply time concrete values flow down the edges, and independent nodes need not finish in a fixed order. For deletion the dependency direction normally implies deleting consumers before the things they use.</p>
+<p>A cycle is a wait with no first move. Adding <code>acceptance.output</code> as the manifest’s input leaves every path waiting. Adding <code>depends_on</code> cannot fix it. Use explicit <code>depends_on</code> sparingly when there is a real dependency Terraform cannot infer, for example a consumer needing permission propagation but taking no permission resource attribute. It encodes order, not readiness or successful authorization. Review <a href="https://developer.hashicorp.com/terraform/cli/commands/graph">Terraform graph</a> for graph modes.</p></section>
+<section class="chapter" aria-labelledby="tf05-lab"><h3 id="tf05-lab">Lab · Explain the first node</h3>
+<p><strong>10 minutes.</strong> At the checkout root with baseline tools, read <a href="labs/tf05/main.tf">the diamond</a>. Predict which inputs in the first plan are unknown and whether a back edge from acceptance to manifest changes ordering or makes execution impossible.</p>
+<pre tabindex="0" aria-label="Run the graph lab"><code>python3 labs/lab.py tf05</code></pre>
+<p>Expect a DOT edge from reader to manifest, an unknown reader input in the saved plan, then <code>Cycle:</code> from validation. With the edge removed the original saved plan applies to four local records and a later plan is clean. A valid cyclic plan or reader input known in the saved initial preview falsifies the predicted mechanism. The runner checks both and removes only its sandbox. Record the arrows before cleanup.</p></section>
+<section class="chapter" aria-labelledby="tf05-assess"><h3 id="tf05-assess">Transfer · Diagnose an unnecessary wait</h3>
+<p>The metric now uses a literal source label rather than manifest output. What edge disappears? If the plan needs the source ID generated at apply, how would you represent that true dependency?</p>
+<details data-object="disclosure" data-source="tf05-answer"><summary>Worked answer</summary><p>The implicit metric-to-manifest dependency disappears; the acceptance still waits for metric and reader. If metric needs the manifest’s ID, pass that ID in the expression, rather than forcing file ordering or putting a broad dependency on the whole root.</p></details>
+<ul><li>Record the graph and one unknown value.</li><li>Explain which first node the cycle prevented and show the repaired no-op plan.</li></ul><p>Next, keep those real data edges when one owner moves behind a module interface.</p></section>

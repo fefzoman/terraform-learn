@@ -1,0 +1,242 @@
+[
+  {
+    "name": "read and advance from first lesson",
+    "steps": [
+      {
+        "op": "click",
+        "selector": ".primary"
+      },
+      {
+        "op": "visible",
+        "selector": "#tf01",
+        "value": true
+      },
+      {
+        "op": "visible",
+        "selector": "#tf01 .hero h2:focus",
+        "value": true
+      },
+      {
+        "op": "visible",
+        "selector": "#home",
+        "value": false
+      },
+      {
+        "op": "attribute",
+        "selector": "#contents a[href='#tf01']",
+        "name": "aria-current",
+        "value": "location"
+      },
+      {
+        "op": "click",
+        "selector": "#tf01 .sequence a[href='#tf02']"
+      },
+      {
+        "op": "visible",
+        "selector": "#tf02",
+        "value": true
+      },
+      {
+        "op": "click",
+        "selector": "#tf02 .sequence a[href='#tf01']"
+      },
+      {
+        "op": "visible",
+        "selector": "#tf01",
+        "value": true
+      }
+    ]
+  },
+  {
+    "name": "notes and completion advance resume",
+    "steps": [
+      {
+        "op": "click",
+        "selector": ".primary"
+      },
+      {
+        "op": "fill",
+        "selector": "#tf01 textarea",
+        "value": "Duplicate rejected, repair verified"
+      },
+      {
+        "op": "click",
+        "selector": "#tf01 input[name=done]"
+      },
+      {
+        "op": "click",
+        "selector": ".mast a"
+      },
+      {
+        "op": "attribute",
+        "selector": "#resume",
+        "name": "href",
+        "value": "#tf02-lab"
+      },
+      {
+        "op": "text",
+        "selector": "#next-task",
+        "value": "Fix an undeclared reference"
+      },
+      {
+        "op": "click",
+        "selector": "#resume"
+      },
+      {
+        "op": "visible",
+        "selector": "#tf02",
+        "value": true
+      },
+      {
+        "op": "visible",
+        "selector": "#tf02-lab:focus",
+        "value": true
+      },
+      {
+        "op": "click",
+        "selector": "#tf02 .sequence a[href='#tf01']"
+      },
+      {
+        "op": "value",
+        "selector": "#tf01 textarea",
+        "value": "Duplicate rejected, repair verified"
+      },
+      {
+        "op": "click",
+        "selector": "#tf01 input[name=done]"
+      }
+    ]
+  },
+  {
+    "name": "light and dark toggle",
+    "steps": [
+      {
+        "op": "attribute",
+        "selector": "html",
+        "name": "data-theme",
+        "value": "light"
+      },
+      {
+        "op": "click",
+        "selector": "#theme"
+      },
+      {
+        "op": "attribute",
+        "selector": "html",
+        "name": "data-theme",
+        "value": "dark"
+      },
+      {
+        "op": "click",
+        "selector": "#theme"
+      },
+      {
+        "op": "attribute",
+        "selector": "html",
+        "name": "data-theme",
+        "value": "light"
+      }
+    ]
+  },
+  {
+    "name": "week and deep lab links",
+    "steps": [
+      {
+        "op": "click",
+        "selector": "#home a[href='#tf17']"
+      },
+      {
+        "op": "visible",
+        "selector": "#tf17",
+        "value": true
+      },
+      {
+        "op": "click",
+        "selector": "#tf17 a[href='#tf17-lab']"
+      },
+      {
+        "op": "visible",
+        "selector": "#tf17-lab",
+        "value": true
+      },
+      {
+        "op": "visible",
+        "selector": "#tf16",
+        "value": false
+      }
+    ]
+  },
+  {
+    "name": "import, corrupt backup rejection, and export round trip",
+    "steps": [
+      {
+        "op": "click",
+        "selector": "#backups summary"
+      },
+      {
+        "op": "fill",
+        "selector": "#backup-text",
+        "value": "{\"version\": 1, \"theme\": \"light\", \"entries\": {\"tf01\": {\"done\": true, \"lab\": \"Local verified\", \"notes\": \"Imported note\"}}}"
+      },
+      {
+        "op": "click",
+        "selector": "#import"
+      },
+      {
+        "op": "text",
+        "selector": "#backup-status",
+        "value": "Progress restored."
+      },
+      {
+        "op": "attribute",
+        "selector": "#resume",
+        "value": "#tf02-lab",
+        "name": "href"
+      },
+      {
+        "op": "fill",
+        "selector": "#backup-text",
+        "value": "{\"version\":99}"
+      },
+      {
+        "op": "click",
+        "selector": "#import"
+      },
+      {
+        "op": "text",
+        "selector": "#backup-status",
+        "value": "Invalid backup. Current entries kept."
+      },
+      {
+        "op": "attribute",
+        "selector": "#resume",
+        "value": "#tf02-lab",
+        "name": "href"
+      },
+      {
+        "op": "click",
+        "selector": "#export"
+      },
+      {
+        "op": "value",
+        "selector": "#backup-text",
+        "value": "{\n  \"version\": 1,\n  \"theme\": \"light\",\n  \"entries\": {\n    \"tf01\": {\n      \"done\": true,\n      \"lab\": \"Local verified\",\n      \"notes\": \"Imported note\"\n    }\n  }\n}"
+      },
+      {
+        "op": "fill",
+        "selector": "#backup-text",
+        "value": "{\"version\": 1, \"theme\": \"light\", \"entries\": {}}"
+      },
+      {
+        "op": "click",
+        "selector": "#import"
+      },
+      {
+        "op": "attribute",
+        "selector": "#resume",
+        "value": "#tf01-lab",
+        "name": "href"
+      }
+    ]
+  }
+]

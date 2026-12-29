@@ -1,0 +1,35 @@
+<!-- task: Reproduce a clean plan alongside a rejected delivery. -->
+<p class="lede">Terraform says “No changes.” The customer received <code>101</code>, <code>102</code>, <code>102</code>. Which statement is wrong?</p>
+<section class="chapter" aria-labelledby="tf01-model">
+<h3 id="tf01-model">One service, three kinds of evidence</h3>
+<p>Neither statement is wrong. We are building a service that delivers a small file every ten minutes. Its infrastructure contract tells us what should exist and what it should look like. The delivery contract tells us what the recipient must see. One can hold while the other fails. Start here because the most expensive mistake in infrastructure as code is to treat a green infrastructure check as a statement about the entire service.</p>
+<p><strong>Declared</strong> means the intent in Terraform configuration. A resource block names a managed object and specifies attributes. <strong>Recorded</strong> means the last committed knowledge in Terraform’s state: in particular, which object belongs to which resource instance. An <strong>address</strong> is Terraform’s name for that instance, here <code>terraform_data.delivery</code>. <strong>Actual</strong> means what is presently observable in the managed system. Usually a provider reads the object by ID when Terraform plans. This lab’s built-in <code>terraform_data</code> keeps its value in state and represents no external object; it cannot see <code>delivery.txt</code>. The independent file check sees that file, not Terraform’s state.</p>
+<figure id="tf01-figure" data-object="topology" data-source="tf01-boundaries">
+<svg class="obj-svg" viewBox="0 0 356 202" role="img" aria-labelledby="tf01-svg-title tf01-svg-desc">
+<title id="tf01-svg-title">Who can see the bad file?</title><desc id="tf01-svg-desc">Configuration input and state ID feed Terraform’s plan. Only the independent verifier reads delivery.txt.</desc>
+<defs><marker id="tf01-arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" refX="7" refY="4" orient="auto"><path class="arrow" d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+<rect class="node" x="8" y="8" width="143" height="42" rx="5"/><text x="80" y="34">Declared input</text>
+<rect class="node" x="205" y="8" width="143" height="42" rx="5"/><text x="276" y="34">Recorded ID + input</text>
+<path class="edge" d="M80 50 V65 H137 V87" marker-end="url(#tf01-arrow)"/><path class="edge" d="M276 50 V65 H220 V87" marker-end="url(#tf01-arrow)"/>
+<rect class="node" x="107" y="88" width="143" height="40" rx="5"/><text x="178" y="114">Terraform plan</text>
+<rect class="node" x="8" y="154" width="136" height="40" rx="5"/><text x="76" y="180">delivery.txt</text>
+<path class="edge" d="M144 176 H210" marker-end="url(#tf01-arrow)"/><text x="176" y="167">bytes</text>
+<rect class="node" x="212" y="154" width="136" height="40" rx="5"/><text x="280" y="180">File verifier</text>
+</svg>
+<figcaption>The verifier observes bytes that are outside Terraform’s ownership. A clean plan cannot establish file correctness.</figcaption></figure>
+<p>At 12:00 UTC for source <code>orders</code>, the opportunity key is <code>(orders, 12:00Z)</code> on the chosen date. A retry keeps that key but has a new attempt ID. Arrival at 12:09:59 can be good if the recipient independently observes exactly the right file; 12:10:00 is too late. With input <code>101,102,102</code> the counts are 1, 2 and 0, so it fails even though there are three lines. A perfect file left over from 11:50 also fails if served for 12:00. Measure freshness against the independent schedule and visible delivery metadata, not the file check or a worker exit code. Over 4,320 opportunities, 99.5% allows 21 failures (21.6 is the mathematical allowance; counts are integers). At 22, only 4,298/4,320 were good, below the objective.</p>
+<p>For the precise byte contract, see the optional sibling <a data-sibling href="../C-lern/lessons/29-file-records.html#record-contract">C file correctness lesson</a> (<a href="https://github.com/fefzoman/c-learn/blob/551fb65622644b5a888488e3d5cab3757e185a85/lessons/29-file-records.html#L8">pinned source</a>). The local verifier accepts each of the three literal byte records once, separated by LF, with an optional final LF; order is immaterial. Read the <a href="https://developer.hashicorp.com/terraform/language/resources/terraform-data">built-in resource reference</a> for the Terraform side of this boundary.</p>
+</section>
+<section class="chapter" aria-labelledby="tf01-lab">
+<h3 id="tf01-lab">Lab · Make a clean plan tell an incomplete story</h3>
+<p><strong>5 minutes.</strong> In Bash from the <code>terraform-learn</code> checkout root, use Python 3.10+ and Terraform 1.17.3. No cloud credentials or provider install. Inspect <a href="labs/tf01/main.tf">the declaration</a>, <a href="labs/fixtures/duplicate.txt">the invalid file</a> and <a href="labs/fixtures/records.txt">the repair</a>. Predict whether replacing the invalid file affects the plan.</p>
+<pre tabindex="0" aria-label="Run the desired state lab"><code>python3 labs/lab.py tf01</code></pre>
+<p>The runner prints its temporary working directory. It initializes the built-in implementation, applies the declaration to local state only, reads that state and puts the bad fixture in <code>delivery.txt</code>. Expect <code>No changes</code> with exit 0 and <code>delivery rejected: duplicate 102, missing 103</code>. The generated ID and directory vary; the recorded input and address do not. If the bad file passes verification, or the file edit alone produces a resource change, the prediction is falsified. The runner copies in the good fixture, checks the file again and reruns the plan. It removes only the directory it created. An unexpected command failure stops the experiment; fix the named prerequisite and rerun from the checkout root.</p>
+</section>
+<section class="chapter" aria-labelledby="tf01-assess">
+<h3 id="tf01-assess">Transfer · Diagnose the stale success</h3>
+<p>The three correct lines arrive before 12:10 but the delivery metadata names 11:50. Does moving a resource address or rerunning apply resolve this incident?</p>
+<details data-object="disclosure" data-source="tf01-answer"><summary>Worked answer</summary><p>No. The 12:00 opportunity lacks a correct, visible result of its own. Inspect producer and consumer interval binding, then replay with the original opportunity key and a new attempt ID. Recheck what the consumer sees; an unchanged plan has no bearing on freshness.</p></details>
+<ul><li>Record the configured input, recorded ID and independently observed bytes.</li><li>Capture the rejected and repaired checks; explain why neither proves freshness.</li></ul>
+<p>Now trace which Terraform commands built or observed that evidence.</p>
+</section>
