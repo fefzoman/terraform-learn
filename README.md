@@ -11,7 +11,7 @@ Bring Git, Bash, Python 3.10+, GNU Make and **Terraform 1.17.3**. Node
 HashiCorp's [Terraform installation instructions](https://developer.hashicorp.com/terraform/install)
 cover supported platforms. Match the pinned version; do not use cloud credentials.
 
-- **Study:** [course overview](index.html), [curriculum](CURRICULUM.md),
+- **Study:** [course overview](index.html), [study order](index.html#weeks),
   [implementation and acceptance ledger](plan.md).
 - **Offline:** `make verify` builds/checks the static site, checks the
   fixtures and runs the built-in-resource and simulation labs.
