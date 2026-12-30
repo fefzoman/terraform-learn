@@ -18,6 +18,8 @@ run "private_storage" {
     condition = (
       output.interfaces.eks.bucket == output.interfaces.monitoring.bucket &&
       output.interfaces.eks.prefix == "deliveries/orders/" &&
+      output.interfaces.eks.prefix == output.interfaces.monitoring.prefix &&
+      output.interfaces.eks.workload_role != output.interfaces.monitoring.reader_role &&
       output.interfaces.eks.postgres_host == output.interfaces.database.host
     )
     error_message = "The delivery and observer interfaces disagree."
@@ -37,6 +39,19 @@ run "scoped_write" {
       jsondecode(output.writer).Statement[0].Resource == "arn:aws:s3:::tf-learn-synthetic-orders/deliveries/orders/*"
     )
     error_message = "Writer scope must be exactly the synthetic orders prefix."
+  }
+}
+
+run "scoped_read" {
+  command = plan
+
+  assert {
+    condition = jsondecode(output.reader).Statement == jsondecode(jsonencode([{
+      Effect   = "Allow"
+      Action   = "s3:GetObject"
+      Resource = "arn:aws:s3:::tf-learn-synthetic-orders/deliveries/orders/*"
+    }]))
+    error_message = "Reader must only get an object in the synthetic orders prefix."
   }
 }
 

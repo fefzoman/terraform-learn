@@ -1,6 +1,7 @@
 from collections import Counter
 from html.parser import HTMLParser
 import io
+import json
 from pathlib import Path
 import re
 import sys
@@ -11,7 +12,7 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from labs.lab import LABS_BY_ID, PROVIDER_LABS, Lab, records
+from labs.lab import LABS_BY_ID, PROVIDER_LABS, Lab, delivery_result, records, verify_snapshot, digest
 from labs.replay import replay
 from tools.build import curriculum
 
@@ -118,8 +119,59 @@ class CourseTests(unittest.TestCase):
                 self.read_bytes = lambda: body
 
         self.assertTrue(records(Delivery(b"103\n102\n101")))
-        for payload in (b"101\n102\n102", b"101\n102\n103\n\n", b"101\n102\n103\x00", b""):
+        for payload in (b"101\n102\n102", b"101\n102\n", b"101\r\n102\r\n103\r\n",
+                        b"101\n102\n103\n\n", b"101\n102\n103\x00", b""):
             self.assertFalse(records(Delivery(payload)))
+
+    def test_delivery_exchange_and_window(self):
+        fixtures = ROOT / "labs/fixtures"
+        start = "2026-01-01T12:00:00Z"
+        body = fixtures / "records.txt"
+        self.assertEqual(delivery_result(body, "orders", start, "a02"),
+                         json.loads((fixtures / "delivery-result.json").read_bytes()))
+        for source, key, seen, expected in (
+            ("orders", start, start, "good"),
+            ("orders", start, "2026-01-01T12:09:59Z", "good"),
+            ("orders", start, "2026-01-01T12:10:00Z", "bad"),
+            ("orders", start, "2026-01-01T11:59:59Z", "bad"),
+            ("orders", "2026-01-01T11:50:00Z", start, "bad"),
+            ("stock", start, start, "bad"),
+        ):
+            self.assertEqual(delivery_result(body, "orders", start, "a02", (source, key, seen))
+                             ["delivery_verdict"], expected)
+        self.assertEqual(delivery_result(fixtures / "duplicate.txt", "orders", start, "a03",
+                                        ("orders", start, start))["delivery_verdict"], "bad")
+
+    def test_snapshot_identity_before_bytes(self):
+        body = b'{"lineage": "root", "serial": 3}'
+        checkpoint = dict(lineage="root", serial=3, digest=digest(body))
+        verify_snapshot(body, checkpoint)
+        for candidate, diagnostic in (
+            (b'{"lineage": "other", "serial": 8}', "lineage"),
+            (b'{"lineage": "root", "serial": 2}', "serial"),
+            (body + b"\n", "bytes"),
+        ):
+            with self.assertRaisesRegex(AssertionError, f"snapshot {diagnostic} mismatch"):
+                verify_snapshot(candidate, checkpoint)
+
+    def test_standard_c_clone_link(self):
+        links = CourseHTML((ROOT / "index.html").read_text()).links
+        href = "../c-learn/lessons/29-file-records.html#record-contract"
+        self.assertIn((href, True), links)
+        self.assertFalse(any("../C-lern/" in href for href, _ in links))
+        installed = ROOT.parent / "C-lern/lessons/29-file-records.html"
+        fixture = installed.read_text() if installed.is_file() else '<h2 id="record-contract">Records</h2>'
+        with TemporaryDirectory() as directory:
+            parent = Path(directory)
+            lesson = parent / "c-learn/lessons/29-file-records.html"
+            lesson.parent.mkdir(parents=True)
+            lesson.write_text(fixture)
+            url = urlsplit(href)
+            clone = parent / "terraform-learn"
+            clone.mkdir()
+            target = (clone / url.path).resolve()
+            self.assertEqual(target, lesson.resolve())
+            self.assertIn(url.fragment, CourseHTML(target.read_text()).ids)
 
     def test_replay_fixture_and_conflict_mutation(self):
         fixture = (ROOT / "labs/fixtures/replay.csv").read_text()

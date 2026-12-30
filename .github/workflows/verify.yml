@@ -21,3 +21,17 @@ jobs:
           terraform_version: 1.17.3
           terraform_wrapper: false
       - run: make verify
+
+  provider-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      # Registry installation needs network access; execution uses local files and AWS mocks.
+      - run: make integration

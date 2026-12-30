@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "source": "orders",
+  "scheduled_utc": "2026-01-01T12:00:00Z",
+  "attempt_id": "a02",
+  "observed_utc": null,
+  "body_verdict": "valid",
+  "delivery_verdict": "unknown"
+}

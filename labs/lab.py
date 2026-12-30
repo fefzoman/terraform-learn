@@ -1,6 +1,7 @@
 """Run only repository-authored exercises, in disposable working directories."""
 import argparse
 from collections import Counter
+from datetime import datetime, timedelta
 import hashlib
 import json
 import os
@@ -19,6 +20,27 @@ VERSION = "1.17.3"
 def records(path):
     counts = Counter(path.read_bytes().removesuffix(b"\n").split(b"\n"))
     return counts == Counter({b"101": 1, b"102": 1, b"103": 1})
+
+
+def delivery_result(path, source, scheduled_utc, attempt_id, observation=None):
+    """Adapt a byte check and optional independent (source, start, seen) observation."""
+    def utc(value):
+        if not value.endswith("Z"):
+            raise ValueError("expected a UTC timestamp ending in Z")
+        return datetime.fromisoformat(value[:-1] + "+00:00")
+
+    start = utc(scheduled_utc)
+    valid = records(path)
+    seen = None
+    verdict = "unknown"
+    if observation is not None:
+        observed_source, observed_start, seen = observation
+        visible = (observed_source == source and utc(observed_start) == start and
+                   start <= utc(seen) < start + timedelta(seconds=600))
+        verdict = "good" if visible and valid else "bad"
+    return {"schema_version": 1, "source": source, "scheduled_utc": scheduled_utc,
+            "attempt_id": attempt_id, "observed_utc": seen,
+            "body_verdict": "valid" if valid else "invalid", "delivery_verdict": verdict}
 
 
 def require(condition, message):
@@ -85,6 +107,7 @@ def tf01(lab):
     print("No infrastructure changes; delivery rejected: duplicate 102, missing 103")
     shutil.copyfile(FIXTURES / "records.txt", actual)
     require(records(actual), "repaired delivery did not pass")
+    print(json.dumps(delivery_result(actual, "orders", "2026-01-01T12:00:00Z", "a02")))
     lab.plan(0)
     print("Repaired delivery: exactly one of each ID; interval freshness not established")
 
@@ -124,6 +147,18 @@ def tf03(lab):
     lab.plan(2, "-out=change.tfplan")
     require(actions(lab.saved()) == {"local_file.delivery": ["create"]}, "data read is not a create")
     require(not (lab.path / "delivery.txt").exists(), "plan wrote the managed file")
+    lab.edit("main.tf", 'filename = "${path.module}/source.txt"',
+             "filename = terraform_data.locator.output")
+    (lab.path / "locator.tf").write_text(
+        'resource "terraform_data" "locator" { input = "./source.txt" }\n')
+    lab.plan(2, "-out=deferred.tfplan")
+    read = next(r for r in lab.saved("deferred.tfplan")["resource_changes"]
+                if r["address"] == "data.local_file.source")
+    require(read["change"]["actions"] == ["read"] and
+            read["action_reason"] == "read_because_config_unknown", "expected deferred read")
+    lab.tf("apply", "-no-color", "deferred.tfplan")
+    require(records(lab.path / "delivery.txt"), "deferred read delivered wrong bytes")
+    lab.plan(0)
 
 
 def actions(plan):
@@ -186,11 +221,35 @@ def tf07(lab):
     }, "address change should propose delete and create")
     lab.edit("main.tf", '"Sales"', '"Orders"')
     lab.plan(0)
+    (lab.path / "main.tf").write_text("""locals {
+  feeds = ["orders", "stock", "audit"]
+}
+resource "terraform_data" "position" {
+  count = length(local.feeds)
+  triggers_replace = local.feeds[count.index]
+}
+resource "terraform_data" "key" {
+  for_each = toset(local.feeds)
+  triggers_replace = each.key
+}
+""")
+    lab.tf("apply", "-no-color", "-auto-approve")
+    lab.edit("main.tf", '"orders", "stock", "audit"', '"orders", "audit"')
+    lab.plan(2, "-out=change.tfplan")
+    require(actions(lab.saved()) == {
+        'terraform_data.key["stock"]': ["delete"],
+        "terraform_data.position[1]": ["delete", "create"],
+        "terraform_data.position[2]": ["delete"],
+    }, "positional identity did not shift as predicted")
+    lab.edit("main.tf", '"orders", "audit"', '"orders", "stock", "audit"')
+    lab.plan(0)
 
 
 def tf08(lab):
     lab.copy("tf01")
     lab.seed()
+    state = lab.path / "terraform.tfstate"
+    before = state.read_bytes()
     lab.edit("main.tf", '"101,102,103"', '"manifest-v2"')
     # Hold Terraform's own lock at its approval prompt; never approve the change.
     with subprocess.Popen(
@@ -218,6 +277,7 @@ def tf08(lab):
                 writer.communicate()
     lab.edit("main.tf", '"manifest-v2"', '"101,102,103"')
     lab.plan(0)
+    require(state.read_bytes() == before, "contention rehearsal advanced state")
 
 
 def storage(lab):
@@ -265,6 +325,8 @@ def tf11(lab):
     address = "terraform_data.delivery"
     lab.plan(2, "-out=change.tfplan")
     require(actions(lab.saved()) == {address: ["delete", "create"]}, "wrong default order")
+    change = lab.saved()["resource_changes"][0]["change"]
+    require(change["replace_paths"] == [["triggers_replace"]], "wrong replacement cause")
     rule = lab.path / "main.tf"
     original = rule.read_text()
     rule.write_text(original.rstrip()[:-1] + "  lifecycle { prevent_destroy = true }\n}\n")
@@ -350,11 +412,15 @@ def tf14(lab):
     expected = "  expect_failures = [var.prefix]"
     lab.edit(test, expected, "  # expose the validation failure")
     rejected = lab.tf("test", "-no-color", status=1)
-    require("Prefix must be deliveries/<source>/" in rejected, "expected prefix diagnostic")
+    permission = "Writer action must be exactly s3:PutObject."
+    require("Prefix must be deliveries/<source>/" in rejected and permission not in rejected,
+            "expected only the prefix control")
     lab.edit(test, "  # expose the validation failure", expected)
+    lab.tf("test", "-no-color")
     lab.edit(storage_tf, '"s3:PutObject"', '"s3:*"')
     broad = lab.tf("test", "-no-color", status=1)
-    require("Writer action must be exactly s3:PutObject." in broad, "expected permission assertion")
+    require(permission in broad and "Prefix must be deliveries/<source>/" not in broad,
+            "expected only the permission control")
     lab.edit(storage_tf, '"s3:*"', '"s3:PutObject"')
     lab.tf("test", "-no-color")
 
@@ -377,34 +443,111 @@ def tf15(lab):
     print("Human output redacted; plan JSON, state and captured output JSON contained the dummy")
 
 
+def digest(body):
+    return hashlib.sha256(body).hexdigest()
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True).encode()
+
+
+def review_tuple(lab, plan, environment, proposal):
+    require(proposal["variables"]["environment"]["value"] == environment, "wrong environment")
+    return {
+        "schema_version": 1,
+        "environment": environment,
+        "configuration_revision": digest((lab.path / "main.tf").read_bytes()),
+        "lock_file": digest((lab.path / ".terraform.lock.hcl").read_bytes()),
+        "plan": digest(plan.read_bytes()),
+        "change_set": digest(canonical(proposal["resource_changes"])),
+    }
+
+
+def approved_apply(lab, plan, environment, receipt, *, stale=False):
+    # The reviewer keeps an independent copy; mutable artifacts do not confer approval.
+    saved_receipt = json.loads((lab.path / "review.json").read_bytes())
+    require(saved_receipt == receipt, "receipt changed")
+    require(environment == receipt["environment"], "wrong environment")
+    require(digest(plan.read_bytes()) == receipt["plan"], "plan bytes changed")
+    current = review_tuple(lab, plan, environment, lab.saved(plan.name))
+    for key in ("configuration_revision", "lock_file", "change_set"):
+        require(current[key] == receipt[key], f"{key} changed")
+    result = lab.tf("apply", "-no-color", plan.name, status=1 if stale else 0)
+    if stale:
+        require("Saved plan is stale" in result, "expected stale plan rejection")
+
+
+def rejects(message, operation, *args):
+    try:
+        operation(*args)
+    except AssertionError as exc:
+        require(str(exc) == message, f"wrong rejection: {exc}")
+        print(f"Rejected: {exc}")
+    else:
+        raise AssertionError(f"missing rejection: {message}")
+
+
 def tf16(lab):
-    lab.copy("tf01")
+    lab.copy("tf16")
     lab.seed()
-    lab.edit("main.tf", '"101,102,103"', '"approved-v2"')
+    lock = lab.path / ".terraform.lock.hcl"
+    lock.write_text("# Built-in provider only; no external dependencies.\n")
+    config = lab.path / "main.tf"
     plan = lab.path / "reviewed.tfplan"
-    lab.plan(2, "-out=reviewed.tfplan")
-    show = lab.saved(plan.name)
-    require(actions(show) == {"terraform_data.delivery": ["update"]}
-            and show["resource_changes"][0]["change"]["after"]["input"] == "approved-v2",
-            "review rejects wrong actions or inputs")
-    reviewed = hashlib.sha256(plan.read_bytes()).digest()
+    allowed = {"terraform_data.delivery": "v2", "terraform_data.observer": "reader-v2"}
+
+    def propose(observer):
+        lab.plan(2, "-var=manifest=v2", f"-var=observer={observer}", "-out=reviewed.tfplan")
+        return lab.saved(plan.name)
+
+    def decide(proposal):
+        changes = actions(proposal)
+        values = {r["address"]: r["change"]["after"]["input"] for r in proposal["resource_changes"]
+                  if r["address"] in changes}
+        require(changes == dict.fromkeys(allowed, ["update"]) and values == allowed,
+                "reviewed values differ from request")
+        receipt = review_tuple(lab, plan, "dev", proposal)
+        (lab.path / "review.json").write_bytes(canonical(receipt))
+        print("Independent review decision: DEV v2 + reader-v2")
+        return receipt
+
+    first = propose("reader-v2")
+    receipt = decide(first)
     original = plan.read_bytes()
     plan.write_bytes(original + b"changed")
-    require(hashlib.sha256(plan.read_bytes()).digest() != reviewed, "modified artifact passed approval gate")
-    print("Changed artifact rejected before apply")
+    rejects("plan bytes changed", approved_apply, lab, plan, "dev", receipt)
     plan.write_bytes(original)
-    lab.edit("main.tf", '"approved-v2"', '"competing-v3"')
+    rejects("wrong environment", approved_apply, lab, plan, "prod", receipt)
+    for path, key in ((config, "configuration_revision"), (lock, "lock_file")):
+        content = path.read_bytes()
+        path.write_bytes(content + b"\n# changed after review\n")
+        rejects(f"{key} changed", approved_apply, lab, plan, "dev", receipt)
+        path.write_bytes(content)
+    (lab.path / "review.json").write_text("{}")
+    rejects("receipt changed", approved_apply, lab, plan, "dev", receipt)
+    (lab.path / "review.json").write_bytes(canonical(receipt))
+
+    lab.tf("apply", "-no-color", "-auto-approve", "-var=manifest=competing-v3")
+    approved_apply(lab, plan, "dev", receipt, stale=True)
+    # Return the values to their original baseline, but not the state serial.
     lab.tf("apply", "-no-color", "-auto-approve")
-    require(hashlib.sha256(plan.read_bytes()).digest() == reviewed, "wrong reviewed artifact")
-    stale = lab.tf("apply", "-no-color", plan.name, status=1)
-    require("Saved plan is stale" in stale, "expected stale plan rejection")
-    lab.edit("main.tf", '"competing-v3"', '"approved-v2"')
-    lab.plan(2, "-out=reviewed.tfplan")
-    renewed = lab.saved(plan.name)
-    require(actions(renewed) == actions(show) and renewed["resource_changes"][0]["change"]["after"]["input"]
-            == show["resource_changes"][0]["change"]["after"]["input"], "re-review failed")
-    lab.tf("apply", "-no-color", plan.name)
-    lab.plan(0)
+    changed = propose("reader-unapproved")
+    require(actions(changed) == actions(first) and
+            next(r for r in changed["resource_changes"] if r["address"] == "terraform_data.delivery") ==
+            next(r for r in first["resource_changes"] if r["address"] == "terraform_data.delivery"),
+            "second-resource control must preserve the first change")
+    rejects("plan bytes changed", approved_apply, lab, plan, "dev", receipt)
+    rejects("reviewed values differ from request", decide, changed)
+
+    renewed = propose("reader-v2")
+    rejects("plan bytes changed", approved_apply, lab, plan, "dev", receipt)
+    receipt = decide(renewed)
+    approved_apply(lab, plan, "dev", receipt)
+    lab.plan(0, "-var=manifest=v2", "-var=observer=reader-v2")
+    print("Reviewed handoff:", json.dumps({
+        "environment": receipt["environment"], "revision": receipt["configuration_revision"],
+        "actions": actions(renewed), "result": "verified-no-op",
+    }))
 
 
 def tf17(lab):
@@ -419,14 +562,42 @@ def tf17(lab):
     lab.tf("test", "-no-color")
 
 
+def verify_snapshot(snapshot, checkpoint):
+    candidate = json.loads(snapshot)
+    for key in ("lineage", "serial"):
+        require(candidate[key] == checkpoint[key], f"snapshot {key} mismatch")
+    require(digest(snapshot) == checkpoint["digest"], "snapshot bytes mismatch")
+
+
 def tf18(lab):
     lab.copy("tf01")
     lab.seed()
     baseline = delivery_id(lab)
-    moved_plan(lab)
     source = lab.path / "terraform.tfstate"
+    older = source.read_bytes()
+    moved_plan(lab)
     snapshot = source.read_bytes()
-    prior = json.loads(snapshot)
+    # Capture an operator checkpoint before selecting any candidate.
+    prior = json.loads(lab.tf("state", "pull", quiet=True))
+    checkpoint = {key: prior[key] for key in ("lineage", "serial")}
+    checkpoint["digest"] = digest(snapshot)
+    require(delivery_id(lab, moved=True) == baseline, "source move changed identity")
+    foreign_path = lab.path / "other-root"
+    foreign_path.mkdir()
+    foreign = Lab(foreign_path)
+    foreign.copy("tf01")
+    foreign.seed()
+    moved_plan(foreign)
+    unrelated = (foreign_path / "terraform.tfstate").read_bytes()
+    require(json.loads(older)["serial"] < checkpoint["serial"], "expected older version")
+    candidates = lab.path / "versions"
+    candidates.mkdir()
+    (lab.path / "checkpoint.json").write_bytes(canonical(checkpoint))
+    print(f"Trusted checkpoint: lineage={checkpoint['lineage']}, serial={checkpoint['serial']}")
+    for name, body in (("A", unrelated), ("B", older), ("C", snapshot)):
+        (candidates / f"{name}.tfstate").write_bytes(body)
+        meta = json.loads(body)
+        print(f"Candidate {name}: lineage={meta['lineage']}, serial={meta['serial']}")
     copy = lab.path / "isolated"
     copy.mkdir()
     shutil.copyfile(lab.path / "main.tf", copy / "main.tf")
@@ -436,7 +607,12 @@ def tf18(lab):
     drill.plan(2, "-out=change.tfplan")
     require(actions(drill.saved()) == {"module.delivery.terraform_data.delivery": ["create"]},
             "expected identity loss without snapshot")
-    (copy / "terraform.tfstate").write_bytes(snapshot)
+    rejects("snapshot lineage mismatch", verify_snapshot, (candidates / "A.tfstate").read_bytes(), checkpoint)
+    rejects("snapshot serial mismatch", verify_snapshot, (candidates / "B.tfstate").read_bytes(), checkpoint)
+    require(not (copy / "terraform.tfstate").exists(), "rejected snapshot touched restore root")
+    selected = (candidates / "C.tfstate").read_bytes()
+    verify_snapshot(selected, checkpoint)
+    (copy / "terraform.tfstate").write_bytes(selected)
     require(delivery_id(drill, moved=True) == baseline, "restored object identity was wrong")
     drill.plan(0)
     require(source.read_bytes() == snapshot, "source was modified during the drill")

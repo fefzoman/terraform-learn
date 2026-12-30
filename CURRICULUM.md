@@ -8,7 +8,7 @@ Build reusable modules and change a deployed design without accidentally replaci
 
 **Tools** · Terraform CLI, HCL, built-in tests, mock providers, Git and a CI runner.
 
-Follow module order for the complete course. For the intensive path, complete the numbered weeks first. A plus sign marks further study.
+Follow module order for the complete course. The reader's Intensive route sorts by scheduled week while keeping prerequisite order within each week. A plus sign marks further study.
 
 | ID | Week | Topic | Practical outcome |
 |---|---|---|---|
@@ -36,3 +36,9 @@ Follow module order for the complete course. For the intensive path, complete th
 Build a local module, test the private storage contract with mocks, then move one resource into a child module. Rehearse recovery using a separate copy.
 
 **Pass criteria** · Submit a clean plan after the move, two failing negative cases, passing corrected tests, the dependency diagram and a state recovery record. State which AWS behavior remains untested.
+
+## Intensive blocks
+
+- **Week 5 — ID and graph:** TF01–TF07. Reuse the TF01 seed through the TF02 execution trace and the TF04 address/key evidence in TF07. Carry the distinction between graph order and readiness to the first diagnosis.
+- **Week 7 — owned changes:** TF08–TF14. Reuse TF09's storage fixture for TF14, TF03's file fixture for TF13, and TF12's moved address for the recovery design. Carry the lock, replacement and mock evidence; do not rerun the labs just to transcribe them.
+- **Week 8 — safe operations:** TF15, TF16, TF18. Use the TF15 exposure test to choose TF16's sanitized handoff, then reuse TF08's writer freeze and TF12's moved ID in recovery. Finish the integrated assessment; TF17 is a full optional drill.

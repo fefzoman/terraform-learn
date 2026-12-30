@@ -45,6 +45,8 @@ locals {
     source       = "orders"
     interval_min = 10
     bucket       = module.storage.bucket
+    prefix       = module.storage.prefix
+    reader_role  = module.storage.reader_role
   }
 }
 
@@ -58,4 +60,8 @@ output "writer" {
 
 output "privacy" {
   value = module.storage.privacy
+}
+
+output "reader" {
+  value = module.storage.reader_policy
 }

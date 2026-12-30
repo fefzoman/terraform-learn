@@ -12,10 +12,17 @@ function readProgress(data, modes) {
   return { version: 1, theme: data.theme, entries };
 }
 
-if (typeof module === "object") module.exports = readProgress;
+function studyOrder(lessons, route) {
+  return route === "intensive"
+    ? lessons.filter(a => a.dataset.week !== "+").sort((a, b) => Number(a.dataset.week) - Number(b.dataset.week))
+    : lessons;
+}
+
+if (typeof module === "object") module.exports = Object.assign(readProgress, { studyOrder });
 
 if (typeof document !== "undefined") (() => {
   const key = "terraform-learn.progress.v1";
+  const routeKey = "terraform-learn.route";
   const $ = id => document.getElementById(id);
   const lessons = [...document.querySelectorAll(".lesson")];
   const modes = new Map(lessons.map(a => [a.id, [...a.querySelector("select").options].map(o => o.value)]));
@@ -26,6 +33,7 @@ if (typeof document !== "undefined") (() => {
   let data = blank();
   let storageWorks = true;
   try {
+    if (localStorage.getItem(routeKey) === "intensive") $("study-route").value = "intensive";
     const raw = localStorage.getItem(key);
     if (raw !== null) {
       try { data = readProgress(JSON.parse(raw), modes); }
@@ -42,11 +50,22 @@ if (typeof document !== "undefined") (() => {
     const dark = data.theme === "dark";
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     $("theme").setAttribute("aria-pressed", String(dark));
-    const next = lessons.find(a => !data.entries[a.id]?.done);
+    const mode = $("study-route").value;
+    document.documentElement.dataset.route = mode;
+    const order = studyOrder(lessons, mode);
+    const next = order.find(a => !data.entries[a.id]?.done);
     $("resume").href = next ? "#" + next.id + "-lab" : "#assessment";
     $("resume").textContent = next ? "Resume: " + next.id.toUpperCase() + " lab →" : "Final assessment →";
     $("next-task").textContent = next ? next.querySelector(".task").textContent : "Assemble your integrated-lab evidence.";
     for (const lesson of lessons) {
+      const i = order.indexOf(lesson);
+      const previous = i < 0 ? order.findLast(a => lessons.indexOf(a) < lessons.indexOf(lesson)) : order[i - 1];
+      const following = i < 0 ? order.find(a => lessons.indexOf(a) > lessons.indexOf(lesson)) : order[i + 1];
+      const [back, forward] = lesson.querySelectorAll(".sequence a");
+      back.href = "#" + (previous?.id || "home");
+      back.textContent = previous ? "← Previous" : "← Overview";
+      forward.href = "#" + (following?.id || "assessment");
+      forward.textContent = following ? "Next →" : "Final assessment →";
       const form = lesson.querySelector("form");
       const entry = data.entries[lesson.id] || empty();
       form.elements.done.checked = entry.done;
@@ -81,6 +100,12 @@ if (typeof document !== "undefined") (() => {
     });
   }
   $("theme").hidden = $("backups").hidden = false;
+  $("route-control").hidden = false;
+  $("study-route").onchange = () => {
+    try { localStorage.setItem(routeKey, $("study-route").value); }
+    catch { status("Study route is available in this tab only."); }
+    render();
+  };
   $("theme").onclick = () => {
     data.theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     render();

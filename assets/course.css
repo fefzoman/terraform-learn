@@ -20,7 +20,10 @@ a:hover { text-decoration-thickness: .13em; }
 .skip { position: absolute; top: .5rem; left: .5rem; background: var(--surface); padding: .5rem; transform: translateY(-200%); }
 .skip:focus { transform: none; }
 .mast, footer { padding: .85rem clamp(1rem, 4vw, 4rem); border-bottom: 1px solid var(--line); }
-.mast { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.mast { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; }
+.mast label { color: var(--muted); }
+.intensive-only, [data-route="intensive"] #full-contents, [data-route="intensive"] [data-full-only="True"] { display: none; }
+[data-route="intensive"] .intensive-only { display: revert; }
 .mast a { text-decoration: none; font-weight: 700; }
 .mast span, .eyebrow, em { color: var(--orange); }
 .layout { display: grid; grid-template-columns: 14rem minmax(0, 43rem); gap: clamp(1.2rem, 5vw, 5rem); max-width: 74rem; padding: 2rem clamp(1rem, 4vw, 3rem); margin: auto; }
